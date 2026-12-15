@@ -209,6 +209,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         // reply into an error — the client already announced persisted=false
         // or will see the reply either way.
         let assistantMessageId: string | undefined;
+        let replyPersisted = false;
         if (persisted && conversationId && text.length > 0) {
           try {
             const saved = await insertMessage(supabase, {
@@ -220,6 +221,7 @@ export async function POST(request: NextRequest): Promise<Response> {
               status,
             });
             assistantMessageId = saved.id;
+            replyPersisted = true;
             if (status === "complete" && usedModel !== model) await updateConversationModel(supabase, conversationId, usedModel);
           } catch (error) {
             console.warn("[chat] assistant persistence failed:", error);
@@ -236,7 +238,7 @@ export async function POST(request: NextRequest): Promise<Response> {
           });
         }
 
-        if (status === "complete") send({ type: "done", assistantMessageId, usage, model: usedModel });
+        if (status === "complete") send({ type: "done", assistantMessageId, usage, model: usedModel, persisted: replyPersisted });
         else if (failure && status !== "cancelled") send(failure);
         close();
       };
@@ -256,3 +258,4 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   return new Response(stream, { headers: NDJSON_HEADERS });
 }
+

@@ -80,7 +80,7 @@ export type ChatStreamEvent =
   /** The chosen model was rate-limited before replying; another model is answering instead. */
   | { type: "model_switched"; from: string; to: string; reason: string }
   | { type: "error"; code: ChatErrorCode; message: string }
-  | { type: "done"; assistantMessageId?: string; usage?: TokenUsage; model?: string };
+  | { type: "done"; assistantMessageId?: string; usage?: TokenUsage; model?: string; persisted?: boolean };
 
 export type ChatErrorCode =
   | "unauthorized"
@@ -110,3 +110,4 @@ export const CHAT_LIMITS = {
   /** Max characters of a generated conversation title. */
   maxTitleLength: 60,
 } as const;
+

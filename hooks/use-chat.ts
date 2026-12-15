@@ -167,6 +167,7 @@ export function useChat(options: UseChatOptions): UseChatResult {
               finishWith({ code: event.code, message: event.message });
               return;
             case "done":
+              if (event.persisted !== undefined) setPersisted(event.persisted);
               commit((prev) =>
                 prev.map((m) =>
                   m.id === assistant.id ? { ...m, id: event.assistantMessageId ?? m.id, status: "complete" } : m,
@@ -268,3 +269,4 @@ export function useChat(options: UseChatOptions): UseChatResult {
     clearError,
   };
 }
+
