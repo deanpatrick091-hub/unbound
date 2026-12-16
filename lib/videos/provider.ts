@@ -1,9 +1,16 @@
 import {comfyConfig,generateComfyVideo} from '@/lib/videos/comfy';
 import 'server-only';
+import {agnesVideoConfig,generateAgnesVideo} from '@/lib/videos/agnes';
 import {getProviderConfig} from '@/lib/ai/providers';
-export function videoAvailable(){return !!comfyConfig()||!!getProviderConfig('huggingface');}
-export async function generateVideo(prompt:string,aspectRatio:'16:9'|'9:16',signal:AbortSignal){
- if(comfyConfig())return generateComfyVideo(prompt,signal);
+export function selectedVideoProvider(): 'comfyui' | 'agnes' | 'huggingface' | null {
+ if(comfyConfig())return 'comfyui';
+ if(agnesVideoConfig())return 'agnes';
+ return getProviderConfig('huggingface')?'huggingface':null;
+}
+export function videoAvailable(){return selectedVideoProvider()!==null;}
+export async function generateVideo(prompt:string,aspectRatio:'16:9'|'9:16',signal:AbortSignal,provider=selectedVideoProvider()){
+ if(provider==='comfyui')return generateComfyVideo(prompt,signal);
+ if(provider==='agnes')return generateAgnesVideo(prompt,aspectRatio,signal);
  const config=getProviderConfig('huggingface');if(!config||config.kind!=='openai-compatible'||!config.apiKey)throw Error('Video generation is unavailable.');
  const {InferenceClient}=await import('@huggingface/inference');
  const client=new InferenceClient(config.apiKey);const model='Wan-AI/Wan2.1-T2V-1.3B';
