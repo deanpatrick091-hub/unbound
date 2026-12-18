@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { errorResponse, limitResponse, NDJSON_HEADERS } from "@/lib/api/responses";
 import { getSession } from "@/lib/auth/session";
 import { CHAT_SYSTEM_INSTRUCTION } from "@/lib/chat/prompt";
+import {chatResponseMode, CHAT_RESPONSE_POLICIES} from "@/lib/chat/response-policy";
 import type { ChatStreamEvent, TokenUsage } from "@/lib/chat/types";
 import { parseChatRequest, titleFromContent } from "@/lib/chat/validation";
 import { getDefaultModelFor } from "@/lib/data/account";
@@ -19,8 +20,8 @@ import { streamWithFallback, type GenerationTurn } from "@/lib/ai/generate";
 import { isAllowedModel, resolveModel } from "@/lib/ai/models";
 import { consumeRequest } from "@/lib/limits/consume";
 
-// Gemini responses can run longer than the default serverless timeout.
-export const maxDuration = 120;
+// Detailed replies get a larger budget, bounded by the free host's limit.
+export const maxDuration = 300;
 
 /**
  * POST /api/chat
@@ -133,6 +134,8 @@ export async function POST(request: NextRequest): Promise<Response> {
     return errorResponse(400, "invalid_request", "There is no pending user message to reply to.");
   }
 
+  const responseMode = chatResponseMode(last.content);
+
   const abort = new AbortController();
   const encoder = new TextEncoder();
   const conversationId = conversation?.id;
@@ -173,6 +176,8 @@ export async function POST(request: NextRequest): Promise<Response> {
           model,
           systemInstruction: CHAT_SYSTEM_INSTRUCTION,
           turns,
+          chatResponseMode: responseMode,
+          maxTokens: CHAT_RESPONSE_POLICIES[responseMode].maxTokens,
           signal: AbortSignal.any([abort.signal, request.signal]),
         })) {
           if (event.type === "text") {

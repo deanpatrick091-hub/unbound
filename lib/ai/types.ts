@@ -2,6 +2,7 @@
  * Provider-agnostic generation types. Safe for client import — no secrets.
  */
 import type { ChatErrorCode, ChatRole, TokenUsage } from "@/lib/chat/types";
+import type { ChatResponseMode } from "@/lib/chat/response-policy";
 
 import type {AdditionalChatId} from "@/lib/ai/additional-chat";
 export type ProviderId = AdditionalChatId | "kilo" | "gemini" | "groq" | "cerebras" | "openrouter" | "cloudflare" | "mistral" | "huggingface" | "zai" | "ollama";
@@ -58,6 +59,8 @@ export interface GenerationOptions {
   signal?: AbortSignal;
   temperature?: number;
   longRunning?: boolean;
+  /** Server-selected chat budget; Build keeps its separate execution window. */
+  chatResponseMode?: ChatResponseMode;
   /** Output budget hint; adapters clamp it to what the provider allows. */
   maxTokens?: number;
   /** Called when the provider reports the model no longer exists. */

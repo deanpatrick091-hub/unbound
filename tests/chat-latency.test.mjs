@@ -69,3 +69,14 @@ test('authentication, missing conversations and usage limits still block generat
  f=setup();f.missing=true;assert.equal((await POST(request({content:'Hello',conversationId:id,model:chosen}))).status,404);assert.equal(f.generations.length,0);
  f=setup();f.limit={allowed:false,reason:'rate_limited',message:'Wait'};assert.equal((await POST(request({content:'Hello',model:chosen}))).status,429);assert.equal(f.generations.length,0);assert.equal(f.creates,0);
 });
+
+test('short and detailed prompts receive provider-independent response budgets',async()=>{
+ for(const model of ['openrouter:chosen/free','gemini:chosen']){
+  let f=setup();await send({content:'Hello',model});
+  assert.equal(f.generations[0].chatResponseMode,'short');assert.equal(f.generations[0].maxTokens,4096);
+  f=setup();await send({content:'Give a comprehensive explanation of this design.',model});
+  assert.equal(f.generations[0].chatResponseMode,'detailed');assert.equal(f.generations[0].maxTokens,8192);
+  f=setup();await send({content:'Detailed requirements: '+ 'x'.repeat(4000),model});
+  assert.equal(f.generations[0].chatResponseMode,'detailed');
+ }
+});

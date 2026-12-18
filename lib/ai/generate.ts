@@ -1,4 +1,5 @@
 import "server-only";
+import {CHAT_RESPONSE_POLICIES} from "@/lib/chat/response-policy";
 import {rankFallbacks} from "@/lib/ai/routing";
 import { getAvailableModel, getAvailableModels, invalidateModelCache } from "@/lib/ai/discovery";
 import { isFallbackCandidate, markHealthy, markProviderQuotaExhausted, markRateLimited, markRestricted, markSoftFailure } from "@/lib/ai/health";
@@ -29,8 +30,9 @@ export async function* streamWithFallback(options: GenerationOptions): AsyncGene
   const exhaustedModels = new Set<string>();
   const modelIdentity=(id:string)=>parseModelId(id).model.toLowerCase().replace(/:free$/, "");
   let current = qualifyModelId(options.model);
+  const chatPolicy = options.chatResponseMode ? CHAT_RESPONSE_POLICIES[options.chatResponseMode] : undefined;
   const deadline = new AbortController();
-  const deadlineTimer = setTimeout(() => deadline.abort(), options.longRunning ? 285_000 : 110_000);
+  const deadlineTimer = setTimeout(() => deadline.abort(), chatPolicy?.totalMs ?? (options.longRunning ? 285_000 : 110_000));
   try {
     for (let attempt = 0; attempt < 5; attempt++) {
       if (options.signal?.aborted || deadline.signal.aborted) {
@@ -41,7 +43,7 @@ export async function* streamWithFallback(options: GenerationOptions): AsyncGene
       const signal = AbortSignal.any([controller.signal, deadline.signal, ...(options.signal ? [options.signal] : [])]);
       let started = false;
       let error: Extract<GenerationEvent, { type: "error" }> | undefined;
-      const timer = setTimeout(() => controller.abort(), options.longRunning ? 120_000 : 30_000);
+      const timer = setTimeout(() => controller.abort(), chatPolicy?.firstTextMs ?? (options.longRunning ? 120_000 : 30_000));
       try {
         for await (const event of streamGeneration({ ...options, model: current, signal })) {
           if (event.type === "text" && event.text) { started = true; clearTimeout(timer); yield event; }
