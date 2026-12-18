@@ -31,7 +31,7 @@ test('quick fallback uses a ready free catalog while unrelated providers are sti
   ? Response.json({data:[{id:'quick/free',pricing:{prompt:'0',completion:'0'}},{id:'quick/paid',pricing:{prompt:'1',completion:'1'}}]})
   : new Promise(resolve=>release.push(()=>resolve(Response.json({data:[]}))));
  try{
-  const models=await getFirstAvailableModels(model=>model.id!=='openrouter:openrouter/free',AbortSignal.timeout(500));
+  const models=await getFirstAvailableModels(model=>model.id.startsWith('openrouter:quick/'),AbortSignal.timeout(500));
   assert.deepEqual(models.map(model=>model.id),['openrouter:quick/free']);
   assert.ok(release.length>0);
   const cancelled=new AbortController();cancelled.abort();
