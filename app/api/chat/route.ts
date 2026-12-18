@@ -16,7 +16,7 @@ import {
 } from "@/lib/data/conversations";
 import type { ConversationRow, MessageStatus } from "@/lib/data/types";
 import { streamWithFallback, type GenerationTurn } from "@/lib/ai/generate";
-import { resolveModel } from "@/lib/ai/models";
+import { isAllowedModel, resolveModel } from "@/lib/ai/models";
 import { consumeRequest } from "@/lib/limits/consume";
 
 // Gemini responses can run longer than the default serverless timeout.
@@ -59,10 +59,11 @@ export async function POST(request: NextRequest): Promise<Response> {
     }
   }
 
-  const model = resolveModel(
-    requestedModel,
-    conversation?.model ?? (await getDefaultModelFor(supabase, user.id)),
-  );
+  // Resolving an already selected model must not load preferences and every
+  // provider catalog. Generation still validates its current free availability.
+  const model = isAllowedModel(requestedModel)
+    ? resolveModel(requestedModel)
+    : resolveModel(undefined, conversation?.model ?? (await getDefaultModelFor(supabase, user.id)));
   // Usage protection — server-side and atomic when available. An unreachable
   // limiter lets the request through (logged); an over-budget verdict does not.
   const limit = await consumeRequest(supabase, "chat");
@@ -71,11 +72,13 @@ export async function POST(request: NextRequest): Promise<Response> {
   // Persistence is best-effort: if the database can't store this turn, the
   // reply is still generated and streamed, just not saved.
   let createdTitle: string | undefined;
+  let createdConversation = false;
   if (storageAvailable) {
     try {
       if (!conversation) {
         createdTitle = titleFromContent(content ?? "");
         conversation = await createConversation(supabase, { userId: user.id, title: createdTitle, model });
+        createdConversation = true;
       } else if (conversation.model !== model) {
         await updateConversationModel(supabase, conversation.id, model);
       }
@@ -100,7 +103,11 @@ export async function POST(request: NextRequest): Promise<Response> {
         });
         userMessageId = saved.id;
       }
-      const history = await listRecentMessages(supabase, conversation.id);
+      // A conversation created in this request has only the turn just saved.
+      // Existing conversations and retries always use authoritative DB history.
+      const history = createdConversation && content !== null
+        ? [{ role: "user" as const, content, status: "complete" as const }]
+        : await listRecentMessages(supabase, conversation.id);
       turns = history
         // Failed/empty assistant turns add nothing useful to the context.
         .filter((m) => m.role === "user" || (m.status !== "error" && m.content.length > 0))
