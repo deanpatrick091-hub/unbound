@@ -1,7 +1,7 @@
 /** Shared response budgets, independent of the selected AI provider. */
 export const CHAT_RESPONSE_POLICIES = {
-  // Leave time for saving the answer before the three-minute target.
-  short: {totalMs: 175_000, firstTextMs: 20_000, maxTokens: 4096},
+  // Prefer a reply within seconds; move away from a silent provider quickly.
+  short: {totalMs: 45_000, firstTextMs: 8_000, maxTokens: 4096},
   // A single free-plan Vercel invocation cannot run for 10–15 minutes.
   // Leave twenty seconds for persistence before its five-minute hard limit.
   detailed: {totalMs: 280_000, firstTextMs: 60_000, maxTokens: 8192},

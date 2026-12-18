@@ -4,7 +4,7 @@ import {registerHooks} from 'node:module';
 import {CHAT_RESPONSE_POLICIES,chatResponseMode} from '../lib/chat/response-policy.ts';
 
 const modules={
- '@/lib/ai/discovery':`export async function getAvailableModel(id){return {id,maxOutputTokens:16384}};export async function getAvailableModels(){return []};export function invalidateModelCache(){}`,
+ '@/lib/ai/discovery':`export async function getAvailableModel(id){return {id,maxOutputTokens:16384}};export async function getAvailableModels(){return []};export async function getFirstAvailableModels(){return []};export function invalidateModelCache(){}`,
  '@/lib/ai/providers':`export function getProviderConfig(provider){return provider==='gemini'?{kind:'gemini'}:{kind:'openai-compatible'}};export function providerNotConfiguredMessage(){return 'Unavailable'}`,
  '@/lib/ai/openai-compatible':`export async function* streamOpenAICompatible(){yield {type:'text',text:'Ready'};yield {type:'done'}}`,
  '@/lib/gemini/stream':`export async function* streamGemini(){yield {type:'text',text:'Ready'};yield {type:'done'}}`,
@@ -41,7 +41,8 @@ test('large and explicitly detailed requests receive more time and output capaci
  assert.equal(chatResponseMode('x'.repeat(4000)),'detailed');
  assert.equal(chatResponseMode('Explain this in detail'),'detailed');
  assert.equal(chatResponseMode('Write a full implementation'),'detailed');
- assert.ok(CHAT_RESPONSE_POLICIES.short.totalMs<180000);
+ assert.ok(CHAT_RESPONSE_POLICIES.short.totalMs<=45000);
+ assert.ok(CHAT_RESPONSE_POLICIES.short.firstTextMs<=8000);
  assert.ok(CHAT_RESPONSE_POLICIES.detailed.totalMs<300000);
  assert.ok(CHAT_RESPONSE_POLICIES.detailed.maxTokens>CHAT_RESPONSE_POLICIES.short.maxTokens);
 });

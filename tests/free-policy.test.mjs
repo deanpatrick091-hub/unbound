@@ -7,7 +7,7 @@ import { streamOpenAICompatible } from '../lib/ai/openai-compatible.ts';
 import { getProviderConfig } from '../lib/ai/providers.ts';
 const config = { kind: 'openai-compatible', baseUrl: 'https://provider.invalid/v1', apiKey: 'test', supportsStreamUsage: true, zeroPriceOnly: true };
 const options = { model: 'openrouter:test/free', systemInstruction: 'Be helpful.', turns: [{ role: 'user', content: 'Hello' }], maxTokens: 512 };
-async function collect(source, status=200) {
+async function collect(source, status=200, generationOptions=options, providerConfig=config) {
   const original = globalThis.fetch;
   let sent;
   globalThis.fetch = async (_url, init) => {
@@ -16,7 +16,7 @@ async function collect(source, status=200) {
   };
   try {
     const events=[];
-    for await(const event of streamOpenAICompatible(config,'Test','test/free',options)) events.push(event);
+    for await(const event of streamOpenAICompatible(providerConfig,'Test','test/free',generationOptions)) events.push(event);
     return { events, sent };
   } finally { globalThis.fetch = original; }
 }
@@ -37,6 +37,17 @@ test('OpenRouter requests always enforce a zero-price ceiling',async()=>{
   const {events,sent}=await collect('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n');
   assert.deepEqual(sent.provider.max_price,{prompt:0,completion:0,request:0,image:0});
   assert.deepEqual(events.map(e=>e.type),['text','done']);
+});
+test('short OpenRouter replies prefer low latency without relaxing the zero-price ceiling',async()=>{
+ const source='data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n';
+ const openrouter={...config,baseUrl:'https://openrouter.ai/api/v1'};
+ const {sent}=await collect(source,200,{...options,chatResponseMode:'short'},openrouter);
+ assert.equal(sent.provider.sort,'latency');assert.deepEqual(sent.provider.preferred_max_latency,{p90:3});
+ assert.deepEqual(sent.provider.max_price,{prompt:0,completion:0,request:0,image:0});
+ const detailed=await collect(source,200,{...options,chatResponseMode:'detailed'},openrouter);
+ assert.equal(detailed.sent.provider.sort,undefined);
+ const other=await collect(source,200,{...options,chatResponseMode:'short'});
+ assert.equal(other.sent.provider.sort,undefined);
 });
 test('interrupted streams produce an error, never false success',async()=>{
   const {events}=await collect('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n');

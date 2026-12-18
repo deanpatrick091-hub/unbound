@@ -15,6 +15,28 @@ export async function getAvailableModels(): Promise<ModelOption[]> {
   const lists = await Promise.all(getEnabledProviders().map(modelsFor));
   return lists.flat().filter(m => !isRestricted(m.id) && !RESTRICTED_MODEL_IDS.has(m.id)).map(m => ({ ...m, health: getModelHealth(m.id) }));
 }
+
+/** A quick chat fallback must not wait for the slowest unrelated catalog. */
+export async function getFirstAvailableModels(accept: (model: ModelOption) => boolean, signal?: AbortSignal): Promise<ModelOption[]> {
+  if (signal?.aborted) return [];
+  let stop: (() => void) | undefined;
+  const cancelled = new Promise<ModelOption[]>(resolve => {
+    stop = () => resolve([]);
+    signal?.addEventListener('abort', stop, {once: true});
+  });
+  try {
+    const ready = Promise.any(getEnabledProviders().map(async provider => {
+      const models = (await modelsFor(provider))
+        .filter(m => !isRestricted(m.id) && !RESTRICTED_MODEL_IDS.has(m.id))
+        .map(m => ({...m, health: getModelHealth(m.id)})).filter(accept);
+      if (!models.length) throw new Error('No eligible models');
+      return models;
+    })).catch(() => []);
+    return await Promise.race([ready, cancelled]);
+  } finally {
+    if (stop) signal?.removeEventListener('abort', stop);
+  }
+}
 export async function getAvailableModel(id: string): Promise<ModelOption | undefined> {
   const qualified = qualifyModelId(id);
   const { provider, model: modelName } = parseModelId(qualified);
