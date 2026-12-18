@@ -10,7 +10,7 @@ export function MediaArtifact({artifact}:{artifact:Artifact}){
   if(artifact.kind==='image')return;
   const abort=new AbortController();let timer:ReturnType<typeof setTimeout>;let failures=0;
   async function poll(){
-   let delay=10000;
+   let delay=artifact.kind==='video'?3000:10000;
    try{
     const image=artifact.kind==='image-job';
     const r=await fetch(image?'/api/images/jobs/'+artifact.id:'/api/videos',{method:image?'POST':'GET',signal:abort.signal,cache:'no-store'});const data=await r.json();

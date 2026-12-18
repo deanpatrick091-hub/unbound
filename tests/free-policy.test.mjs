@@ -161,3 +161,19 @@ test('a model output limit skips the same underlying model on other providers wi
   assert.ok((await getAvailableModels()).some(m=>m.id==='openrouter:'+shared),'manual model remains in the registry');
  }finally{globalThis.fetch=original;if(old===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=old;markHealthy('kilo:'+shared);invalidateModelCache();}
 });
+
+test('selected model lookup requests only its provider catalog and preserves free-model filtering',async t=>{
+ const {getAvailableModel,invalidateModelCache}=await import('../lib/ai/discovery.ts');
+ const old=process.env.OPENROUTER_API_KEY;
+ process.env.OPENROUTER_API_KEY='fixture-key';invalidateModelCache();
+ t.after(()=>{if(old===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=old;invalidateModelCache();});
+ const calls=[];
+ t.mock.method(globalThis,'fetch',async url=>{
+  calls.push(String(url));
+  return Response.json({data:[{id:'fixture/fast:free',pricing:{prompt:'0',completion:'0'}},{id:'fixture/paid',pricing:{prompt:'1',completion:'1'}}]});
+ });
+ assert.equal((await getAvailableModel('openrouter:fixture/fast:free'))?.provider,'openrouter');
+ assert.deepEqual(calls,['https://openrouter.ai/api/v1/models']);
+ assert.equal(await getAvailableModel('openrouter:fixture/paid'),undefined);
+ assert.equal(calls.length,1);
+});

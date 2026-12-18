@@ -3,7 +3,7 @@ import {ADDITIONAL_CHAT,isAdditionalChat} from "@/lib/ai/additional-chat";
 import { getModelHealth, isRestricted } from "@/lib/ai/health";
 import { CLOUDFLARE_FREE_MODELS, GEMINI_FREE_MODELS, GEMMA_FREE_MODELS, ZAI_FREE_MODELS, freeTierConfirmed, hasZeroPricing, RESTRICTED_MODEL_IDS } from "@/lib/ai/free-policy";
 import { getEnabledProviders, getProviderConfig } from "@/lib/ai/providers";
-import { qualifyModelId } from "@/lib/ai/models";
+import { parseModelId, qualifyModelId } from "@/lib/ai/models";
 import type { ModelOption, ProviderId } from "@/lib/ai/types";
 
 export const OPENROUTER_FREE_ROUTER_ID = "openrouter/free";
@@ -17,7 +17,10 @@ export async function getAvailableModels(): Promise<ModelOption[]> {
 }
 export async function getAvailableModel(id: string): Promise<ModelOption | undefined> {
   const qualified = qualifyModelId(id);
-  return (await getAvailableModels()).find(model => model.id === qualified);
+  const { provider } = parseModelId(qualified);
+  if (!getEnabledProviders().includes(provider) || isRestricted(qualified) || RESTRICTED_MODEL_IDS.has(qualified)) return undefined;
+  const model = (await modelsFor(provider)).find(candidate => candidate.id === qualified);
+  return model ? { ...model, health: getModelHealth(model.id) } : undefined;
 }
 export function invalidateModelCache(provider?: ProviderId) {
   if (provider) cache.delete(provider); else cache.clear();

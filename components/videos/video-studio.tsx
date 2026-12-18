@@ -7,7 +7,17 @@ export function VideoStudio({available,projects,initial,selfHosted=false,provide
  const refresh=useCallback(async()=>{try{const r=await fetch('/api/videos');const d=await r.json();if(!r.ok)throw Error(d.error);setJobs(d.videos);}catch{setError('Video history could not load. Refresh to retry.');}},[]);
  useEffect(()=>{const abort=new AbortController();fetch('/api/videos',{signal:abort.signal}).then(async r=>{if(!r.ok)throw Error();return r.json();}).then(d=>setJobs(d.videos)).catch(()=>{if(!abort.signal.aborted)setError('Video history could not load. Refresh to retry.');});return()=>abort.abort();},[]);
  const active=jobs.some(j=>['queued','running'].includes(j.status));
- useEffect(()=>{if(!active)return;const timer=setInterval(()=>void refresh(),10000);return()=>clearInterval(timer);},[refresh,active]);
+ useEffect(()=>{
+  if(!active)return;
+  let stopped=false;
+  let timer:ReturnType<typeof setTimeout>;
+  async function poll(){
+   await refresh();
+   if(!stopped)timer=setTimeout(()=>void poll(),3000);
+  }
+  timer=setTimeout(()=>void poll(),3000);
+  return()=>{stopped=true;clearTimeout(timer);};
+ },[refresh,active]);
  async function generate(){if(pending.current||active||!prompt.trim())return;pending.current=true;setBusy(true);setError('');try{const r=await fetch('/api/videos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,aspectRatio:ratio})});const d=await r.json();if(!r.ok)throw Error(d.error);setJobs(v=>[d.job,...v]);setSelected(d.job.id);setNotice('Generation is saved. You can leave and return to this page.');}catch(e){setError(e instanceof Error?e.message:'Please retry.');}finally{pending.current=false;setBusy(false);}}
  async function update(id:string,action:string,projectId?:string){if(pending.current)return;pending.current=true;setBusy(true);setError('');try{const r=await fetch('/api/videos/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,projectId})});const d=await r.json();if(!r.ok)throw Error(d.error);setConfirm(undefined);setNotice(action==='save'?'Saved to project assets.':action==='cancel'?'Stopped. The provider may still finish its remote job.':'Removed from recents. Saved video assets are preserved.');await refresh();}catch(e){setError(e instanceof Error?e.message:'Please retry.');}finally{pending.current=false;setBusy(false);}}
  const current=jobs.find(j=>j.id===selected)??jobs[0];

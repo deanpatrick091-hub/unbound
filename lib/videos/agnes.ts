@@ -91,6 +91,6 @@ export async function generateAgnesVideo(prompt: string, aspectRatio: '16:9' | '
     if (result.status === 'completed') return downloadVideo(result.url, signal);
     if (result.status === 'failed') throw providerError(502);
     if (!['queued', 'pending', 'in_progress', 'running'].includes(result.status)) throw providerError(502);
-    await delay(3000, undefined, {signal});
+    await delay(2000, undefined, {signal});
   }
 }
