@@ -54,7 +54,11 @@ export async function* streamOpenAICompatible(
         ...turns.map((t) => ({ role: t.role, content: t.content })),
       ],
     };
-    if (config.zeroPriceOnly) body.provider = { max_price: { prompt: 0, completion: 0, request: 0, image: 0 }, allow_fallbacks: true };
+    if (config.zeroPriceOnly) body.provider = {
+      max_price: { prompt: 0, completion: 0, request: 0, image: 0 }, allow_fallbacks: true,
+      ...(options.chatResponseMode === "short" && config.baseUrl === "https://openrouter.ai/api/v1"
+        ? {sort: "latency", preferred_max_latency: {p90: 3}} : {}),
+    };
     if (temperature !== undefined) body.temperature = temperature;
     if (config.supportsStreamUsage) body.stream_options = { include_usage: true };
     return JSON.stringify(body);

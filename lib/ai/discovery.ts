@@ -3,7 +3,7 @@ import {ADDITIONAL_CHAT,isAdditionalChat} from "@/lib/ai/additional-chat";
 import { getModelHealth, isRestricted } from "@/lib/ai/health";
 import { CLOUDFLARE_FREE_MODELS, GEMINI_FREE_MODELS, GEMMA_FREE_MODELS, ZAI_FREE_MODELS, freeTierConfirmed, hasZeroPricing, RESTRICTED_MODEL_IDS } from "@/lib/ai/free-policy";
 import { getEnabledProviders, getProviderConfig } from "@/lib/ai/providers";
-import { qualifyModelId } from "@/lib/ai/models";
+import { parseModelId, qualifyModelId } from "@/lib/ai/models";
 import type { ModelOption, ProviderId } from "@/lib/ai/types";
 
 export const OPENROUTER_FREE_ROUTER_ID = "openrouter/free";
@@ -15,9 +15,39 @@ export async function getAvailableModels(): Promise<ModelOption[]> {
   const lists = await Promise.all(getEnabledProviders().map(modelsFor));
   return lists.flat().filter(m => !isRestricted(m.id) && !RESTRICTED_MODEL_IDS.has(m.id)).map(m => ({ ...m, health: getModelHealth(m.id) }));
 }
+
+/** A quick chat fallback must not wait for the slowest unrelated catalog. */
+export async function getFirstAvailableModels(accept: (model: ModelOption) => boolean, signal?: AbortSignal): Promise<ModelOption[]> {
+  if (signal?.aborted) return [];
+  let stop: (() => void) | undefined;
+  const cancelled = new Promise<ModelOption[]>(resolve => {
+    stop = () => resolve([]);
+    signal?.addEventListener('abort', stop, {once: true});
+  });
+  try {
+    const ready = Promise.any(getEnabledProviders().map(async provider => {
+      const models = (await modelsFor(provider))
+        .filter(m => !isRestricted(m.id) && !RESTRICTED_MODEL_IDS.has(m.id))
+        .map(m => ({...m, health: getModelHealth(m.id)})).filter(accept);
+      if (!models.length) throw new Error('No eligible models');
+      return models;
+    })).catch(() => []);
+    return await Promise.race([ready, cancelled]);
+  } finally {
+    if (stop) signal?.removeEventListener('abort', stop);
+  }
+}
 export async function getAvailableModel(id: string): Promise<ModelOption | undefined> {
   const qualified = qualifyModelId(id);
-  return (await getAvailableModels()).find(model => model.id === qualified);
+  const { provider, model: modelName } = parseModelId(qualified);
+  if (!getEnabledProviders().includes(provider) || isRestricted(qualified) || RESTRICTED_MODEL_IDS.has(qualified)) return undefined;
+  // The documented $0 router already serves as our catalog-independent fallback.
+  // Normal Auto chats need no catalog request; the adapter still enforces $0.
+  if (provider === "openrouter" && modelName === OPENROUTER_FREE_ROUTER_ID) {
+    return { ...router(), health: getModelHealth(qualified) };
+  }
+  const model = (await modelsFor(provider)).find(candidate => candidate.id === qualified);
+  return model ? { ...model, health: getModelHealth(model.id) } : undefined;
 }
 export function invalidateModelCache(provider?: ProviderId) {
   if (provider) cache.delete(provider); else cache.clear();

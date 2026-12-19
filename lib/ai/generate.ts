@@ -1,11 +1,12 @@
 import "server-only";
+import {CHAT_RESPONSE_POLICIES} from "@/lib/chat/response-policy";
 import {rankFallbacks} from "@/lib/ai/routing";
-import { getAvailableModel, getAvailableModels, invalidateModelCache } from "@/lib/ai/discovery";
+import { getAvailableModel, getAvailableModels, getFirstAvailableModels, invalidateModelCache } from "@/lib/ai/discovery";
 import { isFallbackCandidate, markHealthy, markProviderQuotaExhausted, markRateLimited, markRestricted, markSoftFailure } from "@/lib/ai/health";
 import { parseModelId, qualifyModelId } from "@/lib/ai/models";
 import { streamOpenAICompatible } from "@/lib/ai/openai-compatible";
 import { getProviderConfig, providerNotConfiguredMessage } from "@/lib/ai/providers";
-import { PROVIDER_LABELS, type GenerationEvent, type GenerationOptions } from "@/lib/ai/types";
+import { PROVIDER_LABELS, type GenerationEvent, type GenerationOptions, type ModelOption } from "@/lib/ai/types";
 import { streamGemini } from "@/lib/gemini/stream";
 
 export async function* streamGeneration(options: GenerationOptions): AsyncGenerator<GenerationEvent> {
@@ -29,8 +30,9 @@ export async function* streamWithFallback(options: GenerationOptions): AsyncGene
   const exhaustedModels = new Set<string>();
   const modelIdentity=(id:string)=>parseModelId(id).model.toLowerCase().replace(/:free$/, "");
   let current = qualifyModelId(options.model);
+  const chatPolicy = options.chatResponseMode ? CHAT_RESPONSE_POLICIES[options.chatResponseMode] : undefined;
   const deadline = new AbortController();
-  const deadlineTimer = setTimeout(() => deadline.abort(), options.longRunning ? 285_000 : 110_000);
+  const deadlineTimer = setTimeout(() => deadline.abort(), chatPolicy?.totalMs ?? (options.longRunning ? 285_000 : 110_000));
   try {
     for (let attempt = 0; attempt < 5; attempt++) {
       if (options.signal?.aborted || deadline.signal.aborted) {
@@ -41,7 +43,7 @@ export async function* streamWithFallback(options: GenerationOptions): AsyncGene
       const signal = AbortSignal.any([controller.signal, deadline.signal, ...(options.signal ? [options.signal] : [])]);
       let started = false;
       let error: Extract<GenerationEvent, { type: "error" }> | undefined;
-      const timer = setTimeout(() => controller.abort(), options.longRunning ? 120_000 : 30_000);
+      const timer = setTimeout(() => controller.abort(), chatPolicy?.firstTextMs ?? (options.longRunning ? 120_000 : 30_000));
       try {
         for await (const event of streamGeneration({ ...options, model: current, signal })) {
           if (event.type === "text" && event.text) { started = true; clearTimeout(timer); yield event; }
@@ -66,7 +68,13 @@ export async function* streamWithFallback(options: GenerationOptions): AsyncGene
       }
       if (error.code === "rate_limited") markRateLimited(current);
       else if (error.code !== "model_restricted") markSoftFailure(current, "A recent request failed");
-      const candidates = rankFallbacks((await getAvailableModels()).filter(m => !tried.has(m.id) && !exhaustedModels.has(modelIdentity(m.id)) && isFallbackCandidate(m.id)), options.longRunning ? 'build' : 'chat', options.systemInstruction.length+options.turns.reduce((n,t)=>n+t.content.length,0), options.maxTokens??4096);
+      const inputCharacters = options.systemInstruction.length+options.turns.reduce((n,t)=>n+t.content.length,0);
+      const eligible = (m: ModelOption) => !tried.has(m.id) && !exhaustedModels.has(modelIdentity(m.id)) && isFallbackCandidate(m.id)
+        && (!m.contextLength || m.contextLength >= Math.ceil(inputCharacters/3)+(options.maxTokens??4096));
+      const available = options.chatResponseMode === 'short'
+        ? await getFirstAvailableModels(eligible, AbortSignal.any([deadline.signal, ...(options.signal ? [options.signal] : [])]))
+        : await getAvailableModels();
+      const candidates = rankFallbacks(available.filter(eligible), options.longRunning ? 'build' : 'chat', inputCharacters, options.maxTokens??4096);
       // A different provider avoids a shared account limit affecting every model.
       // A model output limit needs a different model, not the same model through another gateway.
       const next = error.retryScope === "model" ? candidates[0] : candidates.find(m => m.provider !== provider) ?? candidates[0];
